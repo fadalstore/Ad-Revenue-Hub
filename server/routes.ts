@@ -4,6 +4,7 @@ import { storage } from "./storage";
 import { api } from "@shared/routes";
 import { z } from "zod";
 import { type DownloadResponse } from "@shared/schema";
+import ytdl from "@distube/ytdl-core";
 
 // Helper to determine platform from URL
 function detectPlatform(url: string): string {
@@ -16,10 +17,43 @@ function detectPlatform(url: string): string {
   return 'Unknown';
 }
 
-// Mock function to simulate a video downloader API since real ones require paid API keys
+// Function to process YouTube videos using ytdl-core
+async function processYoutubeVideo(url: string): Promise<DownloadResponse> {
+  try {
+    const info = await ytdl.getInfo(url);
+    const formats = ytdl.filterFormats(info.formats, 'videoandaudio');
+    
+    const downloadLinks = formats.map(f => ({
+      quality: f.qualityLabel || (f.hasAudio ? "Audio Only" : "Unknown"),
+      format: f.container || "mp4",
+      url: f.url,
+      size: f.contentLength ? `${(parseInt(f.contentLength) / (1024 * 1024)).toFixed(1)} MB` : undefined
+    })).filter(f => f.url);
+
+    return {
+      success: true,
+      title: info.videoDetails.title,
+      thumbnail: info.videoDetails.thumbnails[0]?.url,
+      duration: new Date(parseInt(info.videoDetails.lengthSeconds) * 1000).toISOString().substr(11, 8),
+      downloadLinks: downloadLinks.slice(0, 5) // Limit to top 5 qualities
+    };
+  } catch (err) {
+    console.error("YouTube processing error:", err);
+    return {
+      success: false,
+      error: "Could not extract YouTube video. The video might be restricted or private."
+    };
+  }
+}
+
+// Mock function for other platforms (would need specific scrapers in a real app)
 async function mockProcessVideo(url: string, platform: string): Promise<DownloadResponse> {
-  // Simulate API delay
-  await new Promise(resolve => setTimeout(result => resolve(result), 1500));
+  if (platform === 'YouTube') {
+    return await processYoutubeVideo(url);
+  }
+  
+  // Simulate API delay for other platforms
+  await new Promise(resolve => setTimeout(resolve, 1500));
   
   if (platform === 'Unknown') {
     return {
@@ -28,15 +62,14 @@ async function mockProcessVideo(url: string, platform: string): Promise<Download
     };
   }
 
+  // Generic mock response for non-YouTube platforms
   return {
     success: true,
     title: `Amazing ${platform} Video - Download Now`,
     thumbnail: "https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=500&h=300&fit=crop",
     duration: "03:45",
     downloadLinks: [
-      { quality: "1080p (HD)", format: "MP4", url: "#dummy-1080p-link", size: "45.2 MB" },
-      { quality: "720p", format: "MP4", url: "#dummy-720p-link", size: "22.5 MB" },
-      { quality: "Audio Only", format: "MP3", url: "#dummy-audio-link", size: "4.1 MB" }
+      { quality: "720p", format: "MP4", url: url, size: "22.5 MB" }
     ]
   };
 }
