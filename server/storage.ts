@@ -1,38 +1,34 @@
-import { type User, type InsertUser } from "@shared/schema";
-import { randomUUID } from "crypto";
-
-// modify the interface with any CRUD methods
-// you might need
+import { downloads, type Download, type InsertDownload } from "@shared/schema";
+import { db } from "./db";
+import { desc, eq } from "drizzle-orm";
 
 export interface IStorage {
-  getUser(id: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
-  createUser(user: InsertUser): Promise<User>;
+  getRecentDownloads(limit?: number): Promise<Download[]>;
+  createDownload(download: InsertDownload): Promise<Download>;
+  incrementDownloadCount(url: string, platform: string): Promise<void>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-
-  constructor() {
-    this.users = new Map();
+export class DatabaseStorage implements IStorage {
+  async getRecentDownloads(limit: number = 10): Promise<Download[]> {
+    return await db.select()
+      .from(downloads)
+      .orderBy(desc(downloads.createdAt))
+      .limit(limit);
   }
 
-  async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+  async createDownload(download: InsertDownload): Promise<Download> {
+    const [result] = await db.insert(downloads).values(download).returning();
+    return result;
   }
 
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
-  }
-
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
-    return user;
+  async incrementDownloadCount(url: string, platform: string): Promise<void> {
+    const existing = await db.select().from(downloads).where(eq(downloads.url, url)).limit(1);
+    if (existing.length > 0) {
+      await db.update(downloads)
+        .set({ downloadCount: existing[0].downloadCount! + 1 })
+        .where(eq(downloads.id, existing[0].id));
+    }
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DatabaseStorage();
